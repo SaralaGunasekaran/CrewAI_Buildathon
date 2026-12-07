@@ -1,0 +1,14 @@
+crewai
+crewai-tools[mcp]
+mcp
+fastapi
+uvicorn
+streamlit
+requests
+pandas
+openpyxl
+faiss-cpu
+numpy
+openai
+python-dotenv
+python-multipart

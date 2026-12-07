@@ -1,0 +1,9 @@
+handle_query:
+  description: |
+    Conversation so far:
+    {history}
+
+    Customer's new message: {question}
+
+    Answer the new message. Use the conversation for context, like "add that one" or "my earlier order".
+  expected_output: A short, friendly, professional reply to the customer with exact details such as price, order status, tracking ID or delivery date where relevant.
