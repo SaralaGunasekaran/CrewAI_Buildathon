@@ -1,0 +1,168 @@
+# ShopEase – Multi-Agent E-commerce Customer Support
+
+An AI customer-support assistant for an online store, built with a **CrewAI hierarchical crew**.
+Customers can browse products, manage their cart, track orders and ask policy questions by
+**typing or speaking**. Questions the FAQ cannot answer are **escalated to a human by email**.
+
+---
+
+## Features
+
+- **Multi-agent crew (CrewAI, hierarchical)**
+  - **Manager agent**: reads the customer's question and delegates it to the right specialist.
+  - **Cart & Order agent**: searches products, adds or removes cart items, shows the cart, tracks orders.
+  - **Support agent**: answers policy questions (shipping, returns, refunds, payments) from the FAQ.
+- **MCP tool server**: all tools run on a separate **FastMCP** server (stdio) and are shared with the agents.
+- **FAQ RAG with FAISS**: the FAQ is embedded once (OpenAI `text-embedding-3-small`) and stored in a local FAISS index.
+- **Automatic email escalation**: if the FAQ has no answer, the question is emailed to the support team through Gmail.
+- **Memory**: CrewAI memory plus per-session chat history, so follow-up questions work.
+- **Voice input**: speak your question. OpenAI **Whisper** turns it into English text.
+- **FastAPI backend** and a **Streamlit** web UI: product catalog, live cart, chat, quick questions, and a Clear chat button.
+- **Excel mock data**: products, orders and cart are stored in `.xlsx` files.
+
+---
+
+## Architecture
+
+```
+ Streamlit UI (frontend/app.py)
+        |  HTTP (text / voice)
+        v
+ FastAPI backend (backend/main.py) --- Whisper (speech -> text)
+        |
+        v
+ CrewAI hierarchical crew (crew/crew.py)
+   Manager agent
+     |-- Cart & Order agent --+
+     |-- Support agent -------+
+                              |  MCP (stdio, one connection for the whole app)
+                              v
+ MCP tool server (mcp_server/server.py)
+   search_products, list_products_by_category, add_to_cart, remove_from_cart,
+   view_cart, get_order_details, search_faq (FAISS), send_escalation_email (Gmail)
+        |
+        v
+ data/*.xlsx   vector_store/ (FAISS)   Gmail SMTP
+```
+
+---
+
+## Folder structure
+
+```
+CrewAI_Buildathon/
+├── backend/
+│   ├── main.py            # FastAPI app: /products, /cart, /cart/add, /cart/remove, /orders/{id}, /chat, /chat/clear, /voice
+│   ├── schemas.py         # request / response models
+│   └── voice.py           # Whisper speech-to-text
+├── crew/
+│   ├── config/
+│   │   ├── agents.yaml    # role, goal, backstory of each agent
+│   │   └── tasks.yaml     # the handle_query task
+│   ├── agents.py          # builds the agents
+│   ├── tasks.py           # builds the task + rules
+│   └── crew.py            # starts MCP + crew once, ask_crew(), clear_history()
+├── mcp_server/
+│   ├── server.py          # FastMCP server that registers all tools
+│   └── tools/
+│       ├── product_tools.py
+│       ├── catalog_tools.py
+│       ├── cart_tools.py
+│       ├── order_tools.py
+│       ├── faq_tools.py
+│       └── email_tools.py
+├── frontend/
+│   ├── app.py             # Streamlit UI
+│   └── styles.css         # UI theme
+├── scripts/
+│   └── ingest.py          # builds the FAISS index from data/faq.md
+├── data/
+│   ├── products.xlsx      # mock product catalog
+│   ├── orders.xlsx        # mock orders (ORD1001 - ORD1015)
+│   ├── cart.xlsx          # the cart (updated by the agents)
+│   └── faq.md             # store FAQ used for RAG
+├── vector_store/          # FAISS index (created by ingest.py)
+├── .streamlit/config.toml
+├── .env.example
+├── requirements.txt
+└── README.md
+```
+
+> The mock data files in `data/` are already included, so you don't need to generate them.
+
+---
+
+## Setup (Windows, cmd)
+
+**Requirements:** Python 3.11+, an OpenAI API key, and a Gmail account with an **App Password**
+(Google Account → Security → 2-Step Verification → App passwords).
+
+```cmd
+git clone https://github.com/<your-username>/<repo-name>.git
+cd <repo-name>
+
+python -m venv venv
+venv\Scripts\activate
+
+pip install -r requirements.txt
+```
+
+Create a file called `.env` in the project folder (copy `.env.example`) and fill in your own values:
+
+```env
+OPENAI_API_KEY=your-openai-api-key
+GMAIL_ADDRESS=your-email@gmail.com
+GMAIL_APP_PASSWORD=your-16-character-app-password
+SUPPORT_EMAIL=support-team-email@gmail.com
+```
+
+> Never commit `.env`. It is listed in `.gitignore`.
+
+---
+
+## Run
+
+Use three steps (keep the venv activated):
+
+**1. Build the FAQ vector store** (only once, or with `--force` after changing `faq.md`)
+```cmd
+python scripts\ingest.py
+```
+
+**2. Start the backend** (wait until it prints `[backend] Ready!`)
+```cmd
+uvicorn backend.main:app --port 8000
+```
+
+**3. Start the UI** in a second cmd window
+```cmd
+venv\Scripts\activate
+streamlit run frontend\app.py
+```
+
+Open http://localhost:8501 in your browser.
+
+Optional: test the crew in the terminal without the UI:
+```cmd
+python -m crew.crew
+```
+
+---
+
+## Example questions
+
+| Type | Try asking |
+|------|-----------|
+| Products | "Show me electronics under Rs 3000" |
+| Cart | "Add a power bank to my cart" / "Remove the earbuds" / "What is in my cart?" |
+| Orders | "Where is my order ORD1001?" |
+| FAQ | "What is your return policy?" / "How long do refunds take?" |
+| Escalation | "Can I pay with Bitcoin?" (not in the FAQ, so an email goes to the support team) |
+| Voice | Click the mic in the chat box and say "Track my order ORD1005" |
+
+---
+
+## Tech stack
+
+CrewAI · MCP (FastMCP) · LangChain · FAISS · OpenAI (gpt-4o-mini, text-embedding-3-small, Whisper) ·
+FastAPI · Streamlit · pandas / openpyxl · Gmail SMTP
