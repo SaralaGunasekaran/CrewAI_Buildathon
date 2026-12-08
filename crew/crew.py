@@ -21,6 +21,7 @@ load_dotenv(ROOT / ".env")
 
 from crew.agents import build_agents   # noqa: E402
 from crew.tasks import build_task      # noqa: E402
+from crew.guardrails import check_input, clean_output   # noqa: E402  NEW: guardrails (+ NeMo)
 
 SERVER = ROOT / "mcp_server" / "server.py"
 SUPPORT_TOOL_NAMES = {"search_faq", "send_escalation_email"}   # rest go to cart/order agent
@@ -82,11 +83,23 @@ def _history_text(session_id):
 
 def ask_crew(question: str, session_id: str = "default") -> str:
     start()
+    history_text = _history_text(session_id)
+
+    # NEW: INPUT guardrail. If it fails, reply politely and don't run the crew (saves time and tokens).
+    ok, message = check_input(question, history_text)
+    if not ok:
+        return message            # blocked messages are not saved in chat history
+    question = message
+
     with _lock:   # one question at a time through the shared crew
         result = _crew.kickoff(
-            inputs={"history": _history_text(session_id), "question": question}
+            inputs={"history": history_text, "question": question}
         )
     answer = getattr(result, "raw", None) or str(result)
+
+    # NEW: OUTPUT guardrail (last check before the answer goes to the customer)
+    answer = clean_output(answer, question)
+
     history = CHAT_HISTORY.setdefault(session_id, [])
     history += [("Customer", question), ("Agent", answer)]
     return answer
